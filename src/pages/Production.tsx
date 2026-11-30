@@ -5014,7 +5014,7 @@ function BatchReportPanel({ setError }: { setError: (s: string) => void }) {
   useEffect(() => {
     setLoading(true);
     api.get('/api/production/reports/batches', {
-      params: { batchId: filters.batchId || undefined, courseId: filters.courseId || undefined },
+      params: { batchId: filters.batchId || undefined, courseId: filters.courseId || undefined, daysType: filters.daysType || undefined },
     })
       .then((res) => setRows(res.data.data))
       .catch((err) => setError(errMsg(err, 'Failed to load batch report')))
