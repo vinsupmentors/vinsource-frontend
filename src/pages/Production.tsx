@@ -4770,8 +4770,52 @@ function exportRowsToExcel(filename: string, rows: Record<string, unknown>[], sh
   XLSX.writeFile(wb, filename);
 }
 
-interface ReportFilters { batchId: string; scheduleId: string; courseId: string; track: string; trainerId: string; }
-const EMPTY_REPORT_FILTERS: ReportFilters = { batchId: '', scheduleId: '', courseId: '', track: '', trainerId: '' };
+// batchId / scheduleId / courseId / trainerId / daysType hold comma-separated ids (several can be picked); track stays single.
+interface ReportFilters { batchId: string; scheduleId: string; courseId: string; track: string; trainerId: string; daysType: string; }
+const EMPTY_REPORT_FILTERS: ReportFilters = { batchId: '', scheduleId: '', courseId: '', track: '', trainerId: '', daysType: '' };
+const csv = (v: string) => v.split(',').filter(Boolean);
+
+/** Dropdown with tick boxes — pick several values; the value is a comma-separated string ('' = all). */
+function MultiSelectFilter({ label, options, value, onChange, width = 'w-64' }: {
+  label: string; options: { value: string; label: string }[]; value: string; onChange: (v: string) => void; width?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const picked = csv(value);
+  const shown = options.filter((o) => o.label.toLowerCase().includes(q.toLowerCase()));
+  const toggle = (v: string) => onChange((picked.includes(v) ? picked.filter((x) => x !== v) : [...picked, v]).join(','));
+  const summary = picked.length === 0 ? label
+    : picked.length === 1 ? (options.find((o) => o.value === picked[0])?.label ?? '1 selected')
+    : `${picked.length} selected`;
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} className={`border rounded-lg px-2 py-1 text-sm bg-background max-w-[14rem] truncate flex items-center gap-1 ${picked.length ? 'border-blue-500 text-blue-700' : ''}`}>
+        <span className="truncate">{summary}</span><span className="text-[10px]">▾</span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className={`absolute left-0 top-9 z-40 ${width} rounded-lg border bg-white text-gray-800 shadow-xl p-2 text-xs`}>
+            {options.length > 8 && <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className="w-full border rounded px-2 py-1 mb-2" />}
+            <div className="flex justify-between mb-1">
+              <button type="button" className="text-blue-600" onClick={() => onChange(options.map((o) => o.value).join(','))}>Select all</button>
+              <button type="button" className="text-blue-600" onClick={() => onChange('')}>Clear</button>
+            </div>
+            <div className="max-h-60 overflow-y-auto space-y-0.5">
+              {shown.map((o) => (
+                <label key={o.value} className="flex items-center gap-2 px-1 py-0.5 hover:bg-gray-50 rounded cursor-pointer">
+                  <input type="checkbox" checked={picked.includes(o.value)} onChange={() => toggle(o.value)} />
+                  <span>{o.label}</span>
+                </label>
+              ))}
+              {shown.length === 0 && <p className="text-muted-foreground px-1 py-1">No matches</p>}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 interface ReportBatchOption {
   id: string;
@@ -4814,37 +4858,38 @@ function ReportFilterBar({ filters, onChange, showTrainer }: { filters: ReportFi
   // Sub-batch options: scoped to the selected batch (or every batch, if none
   // picked yet) AND to the selected trainer — so picking a trainer narrows
   // the sub-batch list down to only the sub-batches that trainer handles.
-  const scheduleOptions = (filters.batchId ? batchOptions.filter((b) => b.id === filters.batchId) : batchOptions)
+  const pickedBatches = csv(filters.batchId), pickedTrainers = csv(filters.trainerId);
+  const scheduleOptions = (pickedBatches.length ? batchOptions.filter((b) => pickedBatches.includes(b.id)) : batchOptions)
     .flatMap((b) => b.schedules
-      .filter((s) => !filters.trainerId || (s.trainers || []).some((t) => t.trainerId === filters.trainerId))
+      .filter((s) => !pickedTrainers.length || (s.trainers || []).some((t) => pickedTrainers.includes(t.trainerId)))
       .map((s) => ({ id: s.id, label: `${b.code} — ${s.code ? `${s.code} · ` : ''}${s.course.name}` })));
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <select
-        value={filters.batchId}
-        onChange={(e) => onChange({ ...filters, batchId: e.target.value, scheduleId: '' })}
-        className="border rounded-lg px-2 py-1"
-      >
-        <option value="">All batches</option>
-        {batchOptions.map((b) => <option key={b.id} value={b.id}>{b.code}</option>)}
-      </select>
-      <select
-        value={filters.scheduleId}
-        onChange={(e) => onChange({ ...filters, scheduleId: e.target.value })}
-        className="border rounded-lg px-2 py-1"
-      >
-        <option value="">All sub-batches</option>
-        {scheduleOptions.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-      </select>
-      <select
-        value={filters.courseId}
-        onChange={(e) => onChange({ ...filters, courseId: e.target.value })}
-        className="border rounded-lg px-2 py-1"
-      >
-        <option value="">All courses</option>
-        {courseOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
+      <MultiSelectFilter
+        label="All batches" value={filters.batchId} width="w-56"
+        options={batchOptions.map((b) => ({ value: b.id, label: b.code }))}
+        onChange={(v) => {
+          // Drop picked sub-batches that no longer belong to the picked batches.
+          const keep = csv(filters.scheduleId).filter((id) => !csv(v).length || batchOptions.some((b) => csv(v).includes(b.id) && b.schedules.some((s) => s.id === id)));
+          onChange({ ...filters, batchId: v, scheduleId: keep.join(',') });
+        }}
+      />
+      <MultiSelectFilter
+        label="All sub-batches" value={filters.scheduleId} width="w-80"
+        options={scheduleOptions.map((s) => ({ value: s.id, label: s.label }))}
+        onChange={(v) => onChange({ ...filters, scheduleId: v })}
+      />
+      <MultiSelectFilter
+        label="All courses" value={filters.courseId} width="w-64"
+        options={courseOptions.map((c) => ({ value: c.id, label: c.name }))}
+        onChange={(v) => onChange({ ...filters, courseId: v })}
+      />
+      <MultiSelectFilter
+        label="Weekday & weekend" value={filters.daysType} width="w-44"
+        options={[{ value: 'WEEKDAY', label: 'Weekday batches' }, { value: 'WEEKEND', label: 'Weekend batches' }]}
+        onChange={(v) => onChange({ ...filters, daysType: v })}
+      />
       <select
         value={filters.track}
         onChange={(e) => onChange({ ...filters, track: e.target.value })}
@@ -4854,24 +4899,18 @@ function ReportFilterBar({ filters, onChange, showTrainer }: { filters: ReportFi
         {TRACKS.map((t) => <option key={t} value={t}>{TRACK_LABEL[t]}</option>)}
       </select>
       {showTrainer && (
-        <select
-          value={filters.trainerId}
-          onChange={(e) => {
-            const trainerId = e.target.value;
-            // If a sub-batch is already selected and it isn't one of the newly-picked
-            // trainer's sub-batches, drop it — otherwise we'd silently keep filtering
-            // on a sub-batch that's no longer shown in the (now-narrowed) dropdown.
-            const keepSchedule = !filters.scheduleId || !trainerId
-              || batchOptions.some((b) => b.schedules.some((s) => s.id === filters.scheduleId && (s.trainers || []).some((t) => t.trainerId === trainerId)));
-            onChange({ ...filters, trainerId, scheduleId: keepSchedule ? filters.scheduleId : '' });
+        <MultiSelectFilter
+          label="All trainers" value={filters.trainerId} width="w-64"
+          options={trainerOptions.map((t) => ({ value: t.id, label: `${t.firstName} ${t.lastName} (${t.employeeCode})` }))}
+          onChange={(v) => {
+            // Drop picked sub-batches that none of the picked trainers handle (they'd vanish from the narrowed list).
+            const keep = csv(filters.scheduleId).filter((id) => !csv(v).length
+              || batchOptions.some((b) => b.schedules.some((s) => s.id === id && (s.trainers || []).some((t) => csv(v).includes(t.trainerId)))));
+            onChange({ ...filters, trainerId: v, scheduleId: keep.join(',') });
           }}
-          className="border rounded-lg px-2 py-1"
-        >
-          <option value="">All trainers</option>
-          {trainerOptions.map((t) => <option key={t.id} value={t.id}>{t.firstName} {t.lastName} ({t.employeeCode})</option>)}
-        </select>
+        />
       )}
-      {(filters.batchId || filters.scheduleId || filters.courseId || filters.track || filters.trainerId) && (
+      {(filters.batchId || filters.scheduleId || filters.courseId || filters.track || filters.trainerId || filters.daysType) && (
         <button onClick={() => onChange(EMPTY_REPORT_FILTERS)} className="text-xs text-blue-600">Clear filters</button>
       )}
     </div>
@@ -4937,7 +4976,7 @@ function TrainerReportPanel({ setError }: { setError: (s: string) => void }) {
                   </tr>
                   {expanded === r.trainerId && (
                     <tr>
-                      <td colSpan={7} className="px-3 py-2 bg-muted/20">
+                      <td colSpan={9} className="px-3 py-2 bg-muted/20">
                         <div className="flex flex-wrap gap-2">
                           {r.schedules.map((s) => (
                             <span key={s.scheduleId} className="text-xs border rounded-lg px-2 py-1 bg-white">
@@ -5144,7 +5183,7 @@ interface SubBatchStudentRow { student: StudentListRow; projects: StudentReportD
 
 interface AttendanceReportRow {
   enrollmentId: string;
-  studentId: string; studentName: string; studentCode: string; track: StudentTrack;
+  studentId: string; studentName: string; studentCode: string; track: StudentTrack; phone?: string; studentStatus?: string;
   batchCode: string; courseName: string; totalDays: number; present: number; absent: number;
   attendancePct: number | null; absentDates: string[];
 }
@@ -5327,7 +5366,7 @@ function ComfortReportPanel({ setError }: { setError: (s: string) => void }) {
     api.get('/api/production/reports/comfort', {
       params: {
         batchId: filters.batchId || undefined, scheduleId: filters.scheduleId || undefined,
-        courseId: filters.courseId || undefined, trainerId: filters.trainerId || undefined,
+        courseId: filters.courseId || undefined, trainerId: filters.trainerId || undefined, daysType: filters.daysType || undefined,
         timing: session || undefined,
       },
     })
@@ -5472,9 +5511,7 @@ function ComfortReportPanel({ setError }: { setError: (s: string) => void }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <ReportFilterBar filters={filters} onChange={setFilters} showTrainer />
-          <select value={session} onChange={(e) => setSession(e.target.value)} className="border rounded-lg px-2 py-1 text-sm">
-            {COMFORT_SESSIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </select>
+          <MultiSelectFilter label="All sessions" value={session} onChange={setSession} width="w-40" options={COMFORT_SESSIONS.filter((x) => x.value).map((x) => ({ value: x.value, label: x.label }))} />
           {filteredCount > 0 && <button onClick={() => setColFilters({})} className="text-xs text-blue-600">Clear column filters ({filteredCount})</button>}
         </div>
         <button
@@ -5563,25 +5600,30 @@ function AttendanceReportPanel({ setError }: { setError: (s: string) => void }) 
   const [range, setRange] = useState(defaultRange());
   const [expanded, setExpanded] = useState<string | null>(null);
   const [filters, setFilters] = useState<ReportFilters>(EMPTY_REPORT_FILTERS);
+  const [studentStatus, setStudentStatus] = useState('');
+  const [neverAttended, setNeverAttended] = useState(false);
 
   useEffect(() => {
     setLoading(true);
     api.get('/api/production/reports/attendance', {
       params: {
         from: range.from, to: range.to,
+        studentStatus: studentStatus || undefined, neverAttended: neverAttended ? 1 : undefined,
         batchId: filters.batchId || undefined, courseId: filters.courseId || undefined, track: filters.track || undefined,
-        trainerId: filters.trainerId || undefined,
+        trainerId: filters.trainerId || undefined, daysType: filters.daysType || undefined,
       },
     })
       .then((res) => setRows(res.data.data))
       .catch((err) => setError(errMsg(err, 'Failed to load attendance report')))
       .finally(() => setLoading(false));
-  }, [range, filters, setError]);
+  }, [range, filters, studentStatus, neverAttended, setError]);
 
   const downloadExcel = () => {
     exportRowsToExcel(`attendance_${range.from}_to_${range.to}.xlsx`, rows.map((r) => ({
       'Student Name': r.studentName,
       'Student Code': r.studentCode,
+      Phone: r.phone ?? '',
+      'Student Status': r.studentStatus ?? '',
       Track: TRACK_LABEL[r.track],
       Batch: r.batchCode,
       Course: r.courseName,
@@ -5599,6 +5641,15 @@ function AttendanceReportPanel({ setError }: { setError: (s: string) => void }) 
         <DateFilterBar from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
         <div className="flex flex-wrap items-center gap-2">
           <ReportFilterBar filters={filters} onChange={setFilters} showTrainer />
+          <select value={studentStatus} onChange={(e) => setStudentStatus(e.target.value)} className="text-xs border rounded-lg px-2 py-1.5 bg-background" title="Student status">
+            <option value="">All students</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive (attendance &lt; 60%)</option>
+            <option value="ENROLLED,ONBOARDED">Enrolled / onboarded (not started)</option>
+          </select>
+          <label className="flex items-center gap-1.5 text-xs border rounded-lg px-2 py-1.5 cursor-pointer">
+            <input type="checkbox" checked={neverAttended} onChange={(e) => setNeverAttended(e.target.checked)} /> Never attended a class
+          </label>
           <button
             onClick={downloadExcel}
             disabled={rows.length === 0}
@@ -5618,6 +5669,8 @@ function AttendanceReportPanel({ setError }: { setError: (s: string) => void }) 
             <thead className="bg-muted/40 text-left">
               <tr>
                 <th className="px-3 py-2">Student</th>
+                <th className="px-3 py-2">Phone</th>
+                <th className="px-3 py-2">Status</th>
                 <th className="px-3 py-2">Batch / Course</th>
                 <th className="px-3 py-2">Track</th>
                 <th className="px-3 py-2">Present</th>
@@ -5631,6 +5684,8 @@ function AttendanceReportPanel({ setError }: { setError: (s: string) => void }) 
                 <React.Fragment key={r.enrollmentId}>
                   <tr>
                     <td className="px-3 py-2 font-medium">{r.studentName} <span className="text-xs text-muted-foreground">({r.studentCode})</span></td>
+                    <td className="px-3 py-2 text-xs">{r.phone || '—'}</td>
+                    <td className="px-3 py-2 text-xs"><span className={`px-2 py-0.5 rounded-full ${r.studentStatus === 'INACTIVE' ? 'bg-red-100 text-red-700' : 'bg-muted'}`}>{r.studentStatus || '—'}</span></td>
                     <td className="px-3 py-2">{r.batchCode} · {r.courseName}</td>
                     <td className="px-3 py-2">{TRACK_LABEL[r.track]}</td>
                     <td className="px-3 py-2">{r.present}</td>
@@ -5737,7 +5792,7 @@ function StudentReportPanel({ setError }: { setError: (s: string) => void }) {
           scheduleId: filters.scheduleId || undefined,
           courseId: filters.courseId || undefined,
           track: filters.track || undefined,
-          trainerId: filters.trainerId || undefined,
+          trainerId: filters.trainerId || undefined, daysType: filters.daysType || undefined,
         },
       })
         .then((res) => setList(res.data.data))
@@ -6128,7 +6183,7 @@ function KraReportPanel({ setError }: { setError: (s: string) => void }) {
       params: {
         from: range.from, to: range.to,
         batchId: filters.batchId || undefined, courseId: filters.courseId || undefined, track: filters.track || undefined,
-        trainerId: filters.trainerId || undefined,
+        trainerId: filters.trainerId || undefined, daysType: filters.daysType || undefined,
       },
     })
       .then((res) => setRows(res.data.data))
