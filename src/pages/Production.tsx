@@ -6171,7 +6171,80 @@ interface KraRow {
   trainer: { id: string; firstName: string; lastName: string; employeeCode: string };
 }
 
+interface TrainerLite { id: string; firstName: string; lastName: string; employeeCode: string }
+interface BatchKraRow {
+  id: string; summary: string; achievements: string | null; notes: string | null; updatedAt: string; trainer: TrainerLite;
+  schedule: { id: string; code: string | null; timing: string; classesCompletedAt: string | null; batch: { code: string }; course: { name: string } };
+}
+interface OtherWorkRow { id: string; date: string; description: string; notes: string | null; trainer: TrainerLite }
+
+/** Batch KRAs entered after completion, and non-class "other work", posted from the trainers' My Training → Daily KRA. */
+function TrainerKraSections({ range, filters, kind, setError }: { range: { from: string; to: string }; filters: ReportFilters; kind: 'batch' | 'other'; setError: (s: string) => void }) {
+  const [batchKras, setBatchKras] = useState<BatchKraRow[]>([]);
+  const [otherWork, setOtherWork] = useState<OtherWorkRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    setLoading(true);
+    api.get('/api/production/reports/trainer-kra', {
+      params: { from: range.from, to: range.to, batchId: filters.batchId || undefined, scheduleId: filters.scheduleId || undefined, courseId: filters.courseId || undefined, trainerId: filters.trainerId || undefined, daysType: filters.daysType || undefined },
+    })
+      .then((res) => { setBatchKras(res.data.data.batchKras); setOtherWork(res.data.data.otherWork); })
+      .catch((err) => setError(errMsg(err, 'Failed to load trainer KRA')))
+      .finally(() => setLoading(false));
+  }, [range, filters, setError]);
+
+  const name = (t: TrainerLite) => `${t.firstName} ${t.lastName} (${t.employeeCode})`;
+  const download = () => {
+    if (kind === 'batch') {
+      exportRowsToExcel(`batch_kra_${range.from}_to_${range.to}.xlsx`, batchKras.map((r) => ({
+        Trainer: name(r.trainer), Batch: r.schedule.batch.code, 'Sub-batch': r.schedule.code || '', Course: r.schedule.course.name,
+        Completed: r.schedule.classesCompletedAt ? new Date(r.schedule.classesCompletedAt).toLocaleDateString() : '',
+        Summary: r.summary, Achievements: r.achievements || '', Notes: r.notes || '', Updated: new Date(r.updatedAt).toLocaleDateString(),
+      })), 'Batch KRA');
+    } else {
+      exportRowsToExcel(`other_work_${range.from}_to_${range.to}.xlsx`, otherWork.map((r) => ({
+        Date: new Date(r.date).toLocaleDateString(), Trainer: name(r.trainer), Work: r.description, Notes: r.notes || '',
+      })), 'Other work');
+    }
+  };
+  const list = kind === 'batch' ? batchKras : otherWork;
+  if (loading) return <div className="text-center text-muted-foreground py-8">Loading...</div>;
+  return (
+    <div className="space-y-2">
+      <div className="flex justify-end">
+        <button onClick={download} disabled={list.length === 0} className="flex items-center gap-1 text-xs border rounded-lg px-2 py-1.5 text-blue-600 disabled:text-muted-foreground">
+          <Download className="w-3 h-3" /> Download Excel
+        </button>
+      </div>
+      {list.length === 0 && <p className="text-sm text-muted-foreground py-8 text-center">{kind === 'batch' ? 'No batch KRAs entered in this range.' : 'No other work logged in this range.'}</p>}
+      {kind === 'batch' && batchKras.map((r) => (
+        <div key={r.id} className="border rounded-lg p-3 text-sm">
+          <div className="flex items-center justify-between flex-wrap gap-1">
+            <p className="font-medium">{r.schedule.batch.code}{r.schedule.code ? ` · ${r.schedule.code}` : ''} · {r.schedule.course.name}</p>
+            <p className="text-xs text-muted-foreground">{r.schedule.classesCompletedAt ? `Completed ${new Date(r.schedule.classesCompletedAt).toLocaleDateString()}` : ''}</p>
+          </div>
+          <p className="text-xs text-muted-foreground mt-1">{name(r.trainer)}</p>
+          <p className="mt-2 whitespace-pre-wrap">{r.summary}</p>
+          {r.achievements && <p className="text-xs text-muted-foreground mt-1 whitespace-pre-wrap">Achievements: {r.achievements}</p>}
+          {r.notes && <p className="text-xs text-muted-foreground mt-1 whitespace-pre-wrap">Notes: {r.notes}</p>}
+        </div>
+      ))}
+      {kind === 'other' && otherWork.map((r) => (
+        <div key={r.id} className="border rounded-lg p-3 text-sm">
+          <div className="flex items-center justify-between flex-wrap gap-1">
+            <p className="font-medium">{name(r.trainer)}</p>
+            <p className="text-xs text-muted-foreground">{new Date(r.date).toLocaleDateString()}</p>
+          </div>
+          <p className="mt-2 whitespace-pre-wrap">{r.description}</p>
+          {r.notes && <p className="text-xs text-muted-foreground mt-1 whitespace-pre-wrap">Notes: {r.notes}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function KraReportPanel({ setError }: { setError: (s: string) => void }) {
+  const [kraView, setKraView] = useState<'daily' | 'batch' | 'other'>('daily');
   const [rows, setRows] = useState<KraRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState(defaultRange());
@@ -6206,20 +6279,29 @@ function KraReportPanel({ setError }: { setError: (s: string) => void }) {
 
   return (
     <div className="space-y-3">
+      <div className="inline-flex rounded-lg border p-0.5 bg-muted/40 text-sm">
+        {([['daily', 'Daily log'], ['batch', 'Batch KRA (completed)'], ['other', 'Other work']] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setKraView(k)} className={`px-3 py-1.5 rounded-md font-medium ${kraView === k ? 'bg-background shadow-sm text-blue-600' : 'text-muted-foreground'}`}>{l}</button>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <DateFilterBar from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
         <div className="flex flex-wrap items-center gap-2">
           <ReportFilterBar filters={filters} onChange={setFilters} showTrainer />
-          <button
-            onClick={downloadExcel}
-            disabled={rows.length === 0}
-            className="flex items-center gap-1 text-xs border rounded-lg px-2 py-1.5 text-blue-600 disabled:text-muted-foreground disabled:cursor-not-allowed"
-          >
-            <Download className="w-3 h-3" /> Download Excel
-          </button>
+          {kraView === 'daily' && (
+            <button
+              onClick={downloadExcel}
+              disabled={rows.length === 0}
+              className="flex items-center gap-1 text-xs border rounded-lg px-2 py-1.5 text-blue-600 disabled:text-muted-foreground disabled:cursor-not-allowed"
+            >
+              <Download className="w-3 h-3" /> Download Excel
+            </button>
+          )}
         </div>
       </div>
-      {loading ? (
+      {kraView !== 'daily' ? (
+        <TrainerKraSections range={range} filters={filters} kind={kraView} setError={setError} />
+      ) : loading ? (
         <div className="text-center text-muted-foreground py-8">Loading...</div>
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground py-8 text-center">No KRA entries logged in this range.</p>
