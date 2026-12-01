@@ -804,6 +804,26 @@ export default function SalesPage() {
     } finally { setBulkBusy(false); }
   };
 
+  const bulkDelete = async () => {
+    if (!picked.size) return setError('Tick the leads to remove first');
+    if (!window.confirm(`Remove ${picked.size} lead${picked.size === 1 ? '' : 's'} from the screen?\n\nThey stay in the database with their full history, but disappear from every screen.`)) return;
+    setBulkBusy(true); setError(''); setBulkMsg('');
+    try {
+      const ids = Array.from(picked);
+      let removed = 0;
+      for (let i = 0; i < ids.length; i += 500) {
+        const r = await api.post('/api/sales/leads/bulk-delete', { leadIds: ids.slice(i, i + 500) });
+        removed += r.data.data.removed;
+      }
+      setBulkMsg(`Removed ${removed} lead${removed === 1 ? '' : 's'}.`);
+      setPicked(new Set());
+      fetchAll();
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      setError(e.response?.data?.message || 'Bulk remove failed');
+    } finally { setBulkBusy(false); }
+  };
+
   const reassignLead = async (id: string, assignedToId: string) => {
     try {
       await api.put(`/api/sales/leads/${id}`, { assignedToId: assignedToId || null });
@@ -998,6 +1018,7 @@ export default function SalesPage() {
                   </select>
                   <label className="flex items-center gap-1 text-xs text-muted-foreground"><input type="checkbox" checked={hideHistory} onChange={(e) => setHideHistory(e.target.checked)} /> hide past history from them</label>
                   <button onClick={bulkAssign} disabled={bulkBusy} className="px-3 py-1.5 rounded-lg bg-blue-600 text-white disabled:opacity-50">{bulkBusy ? 'Assigning…' : 'Assign'}</button>
+                  <button onClick={bulkDelete} disabled={bulkBusy} className="px-3 py-1.5 rounded-lg border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-50">{bulkBusy ? 'Working…' : `Delete selected (${picked.size})`}</button>
                   <button onClick={() => setPicked(new Set())} className="text-xs text-muted-foreground hover:underline">Clear</button>
                 </>
               )}
