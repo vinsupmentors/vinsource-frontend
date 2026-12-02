@@ -103,6 +103,8 @@ interface OpenBatch {
   dayPattern: string; mode: string; startDate: string; batch: { code: string }; course: { id: string; name: string };
 }
 const DAY_PATTERN_LABEL: Record<string, string> = { MON_SAT: 'Mon–Sat', MON_FRI: 'Mon–Fri', SAT_SUN: 'Sat–Sun', SUNDAY_ONLY: 'Sunday only', CUSTOM: 'Custom days' };
+const INT_SUFFIX = ' - INT';
+const CUSTOM_COURSE = '__CUSTOM__';
 const cap = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 const openBatchLabel = (b: OpenBatch) => [DAY_PATTERN_LABEL[b.dayPattern] || b.dayPattern, cap(b.timing) + (b.startTime && b.endTime ? ` (${b.startTime}–${b.endTime})` : ''), cap(b.mode)].join(' · ');
 
@@ -111,7 +113,9 @@ export interface EmiQuote { downPaymentPct: number; downPayment: number; balance
 // ── Onboarding form ──
 export function OnboardingModal({ leadId, leadName, defaultCourse, onClose, onDone }: { leadId: string; leadName: string; defaultCourse?: string | null; onClose: () => void; onDone: () => void }) {
   const [courses, setCourses] = useState<{ id: string; name: string }[]>([]);
-  const [course, setCourse] = useState(defaultCourse || '');
+  // Dropdown choice: a course name, "<course> - INT" (internship variant) or CUSTOM.
+  const [course, setCourse] = useState('');
+  const [customName, setCustomName] = useState('');
   const [scheduleId, setScheduleId] = useState('');
   const [openBatches, setOpenBatches] = useState<OpenBatch[]>([]);
   const [batchesLoading, setBatchesLoading] = useState(false);
@@ -121,14 +125,28 @@ export function OnboardingModal({ leadId, leadName, defaultCourse, onClose, onDo
   const [pay, setPay] = useState<PayState>(emptyPay());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const isCustom = course === CUSTOM_COURSE;
+  const isInt = course.endsWith(INT_SUFFIX);
+  const baseCourse = isInt ? course.slice(0, -INT_SUFFIX.length) : course;
+  const baseCourses = courses.filter((c) => c.id !== 'general-career-guidance').map((c) => c.name);
+  // Pre-select the lead's course of interest when it matches one of the options.
+  useEffect(() => {
+    if (course || !defaultCourse || !baseCourses.length) return;
+    const d = defaultCourse.trim().toLowerCase();
+    const all = [...baseCourses, ...baseCourses.map((n) => n + INT_SUFFIX)];
+    const hit = all.find((n) => n.toLowerCase() === d);
+    if (hit) setCourse(hit);
+  }, [courses]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     api.get('/api/sales/courses').then((r) => setCourses(r.data.data)).catch(() => setCourses([]));
     api.get('/api/sales/course-fees').then((r) => setFeeMaster(r.data.data)).catch(() => setFeeMaster([]));
   }, []);
   useEffect(() => {
-    const m = feeMaster.find((f) => f.courseName.toLowerCase() === course.trim().toLowerCase());
+    if (isCustom) { setTotalFee(''); return; }
+    const find = (n: string) => feeMaster.find((f) => f.courseName.toLowerCase() === n.trim().toLowerCase());
+    const m = find(course) || find(baseCourse); // an INT course uses its own fee if one is set, else the base course's
     if (m) setTotalFee(String(m.fee));
-  }, [course, feeMaster]);
+  }, [course, feeMaster]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Batches Production has opened for onboarding, for the chosen course.
   useEffect(() => {
@@ -136,7 +154,7 @@ export function OnboardingModal({ leadId, leadName, defaultCourse, onClose, onDo
     if (!course.trim()) { setOpenBatches([]); return; }
     setBatchesLoading(true);
     const t = setTimeout(() => {
-      api.get('/api/sales/onboarding-batches', { params: { course: course.trim() } })
+      api.get('/api/sales/onboarding-batches', { params: { course: isCustom ? undefined : baseCourse.trim() } })
         .then((r) => setOpenBatches(r.data.data || []))
         .catch(() => setOpenBatches([]))
         .finally(() => setBatchesLoading(false));
@@ -147,13 +165,15 @@ export function OnboardingModal({ leadId, leadName, defaultCourse, onClose, onDo
   const submit = async () => {
     setError('');
     if (!course.trim()) return setError('Choose the course');
-    if (!scheduleId) return setError('Choose the batch');
+    if (isCustom && !customName.trim()) return setError('Type the name of the customised course');
     if (regPaid && (!Number(pay.amount) || !pay.file)) return setError('Enter the amount collected and attach the screenshot');
     if (regPaid && Number(totalFee) > 0 && Number(pay.amount) > Number(totalFee) + 0.5) return setError(`The amount collected (${formatCurrency(Number(pay.amount))}) is more than the course fee (${formatCurrency(Number(totalFee))})`);
     setSaving(true);
     try {
       const fd = new FormData();
-      fd.append('courseName', course.trim()); fd.append('scheduleId', scheduleId);
+      fd.append('courseName', isCustom ? customName.trim() : course.trim()); fd.append('scheduleId', scheduleId);
+      fd.append('courseVariant', isCustom ? 'CUSTOM' : isInt ? 'INT' : '');
+      if (isCustom) fd.append('customCourseName', customName.trim());
       if (totalFee) fd.append('totalFee', totalFee);
       fd.append('registrationPaid', String(regPaid));
       if (regPaid) appendPay(fd, pay);
@@ -167,30 +187,39 @@ export function OnboardingModal({ leadId, leadName, defaultCourse, onClose, onDo
     <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4">
       <div className="bg-card rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-start justify-between">
-          <div><h3 className="font-semibold text-lg">Onboard {leadName}</h3><p className="text-xs text-muted-foreground">Choose the course and an open batch, then tick Registration paid if the student has paid.</p></div>
+          <div><h3 className="font-semibold text-lg">Onboard {leadName}</h3><p className="text-xs text-muted-foreground">Choose the course (and a batch if one is open), then tick Registration paid if the student has paid.</p></div>
           <button onClick={onClose}><X className="w-4 h-4" /></button>
         </div>
         {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-3 py-2">{error}</div>}
 
         <label className="block text-xs text-muted-foreground">Course
-          <input list="onb-courses" value={course} onChange={(e) => setCourse(e.target.value)} className="mt-1 w-full px-3 py-2 border rounded-lg text-sm text-foreground bg-background" placeholder="Select or type the course" />
-          <datalist id="onb-courses">{courses.map((c) => <option key={c.id} value={c.name} />)}</datalist>
+          <select value={course} onChange={(e) => setCourse(e.target.value)} className="mt-1 w-full px-3 py-2 border rounded-lg text-sm text-foreground bg-background">
+            <option value="">Select the course…</option>
+            {baseCourses.map((n) => <option key={n} value={n}>{n}</option>)}
+            {baseCourses.map((n) => <option key={n + INT_SUFFIX} value={n + INT_SUFFIX}>{n}{INT_SUFFIX}</option>)}
+            <option value={CUSTOM_COURSE}>Customized course</option>
+          </select>
         </label>
+        {isCustom && (
+          <label className="block text-xs text-muted-foreground">Customised course name
+            <input value={customName} onChange={(e) => setCustomName(e.target.value)} className="mt-1 w-full px-3 py-2 border rounded-lg text-sm text-foreground bg-background" placeholder="e.g. MERN + Data Analytics combo" />
+          </label>
+        )}
         <div>
-          <p className="text-xs text-muted-foreground mb-1">Batch — tick one of the batches Production has opened</p>
+          <p className="text-xs text-muted-foreground mb-1">Batch (optional) — tick one of the batches Production has opened</p>
           {!course.trim() ? (
-            <p className="text-xs text-muted-foreground border rounded-lg px-3 py-2">Choose the course to see its open batches.</p>
+            <p className="text-xs text-muted-foreground border rounded-lg px-3 py-2">Choose the course to see its open batches (the batch is optional).</p>
           ) : batchesLoading ? (
             <p className="text-xs text-muted-foreground flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading batches…</p>
           ) : openBatches.length === 0 ? (
-            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">No batch is open for onboarding for this course. Ask Production to open one.</p>
+            <p className="text-xs text-muted-foreground border rounded-lg px-3 py-2">No batch chosen — the batch will be allotted by Production later.</p>
           ) : (
             <div className="space-y-1.5">
               {openBatches.map((b) => (
                 <label key={b.id} className={`flex items-start gap-2 border rounded-lg px-3 py-2 text-sm cursor-pointer ${scheduleId === b.id ? 'border-blue-600 bg-blue-50' : 'hover:bg-muted/50'}`}>
                   <input type="radio" name="onb-batch" checked={scheduleId === b.id} onChange={() => setScheduleId(b.id)} className="mt-1" />
                   <span>
-                    <b>{b.batch.code}</b>{b.code ? <span className="text-muted-foreground"> · {b.code}</span> : null}
+                    <b>{b.batch.code}</b>{b.code ? <span className="text-muted-foreground"> · {b.code}</span> : null}{isCustom ? <span className="text-muted-foreground"> · {b.course.name}</span> : null}
                     <span className="block text-xs text-muted-foreground">
                       {openBatchLabel(b)} · starts {formatDate(b.startDate)}
                     </span>
