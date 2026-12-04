@@ -664,11 +664,9 @@ export default function SalesPage() {
   useEffect(() => { if (level) loadConfig(); }, [level, loadConfig]);
   useEffect(() => { setPage(1); }, [scoutFilter, tlFilter]);
 
-  const fetchAll = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const params: Record<string, string> = { page: String(page), limit: pageSize };
+  // Query for the Leads list — shared by the table and the Excel export so both honour exactly the same filters.
+  const buildParams = (pg: string, lim: string) => {
+      const params: Record<string, string> = { page: pg, limit: lim };
       if (sortBy) { params.sortBy = sortBy; params.sortDir = sortDir; }
       if (nameLike) params.nameLike = nameLike; if (phoneLike) params.phoneLike = phoneLike; if (emailLike) params.emailLike = emailLike;
       if (search) params.search = search;
@@ -695,6 +693,14 @@ export default function SalesPage() {
       if (followUpFilter) params.followUp = followUpFilter;
       if (dnpFilter) params.dnp = dnpFilter;
       if (advFilter) params.filter = JSON.stringify(advFilter);
+      return params;
+  };
+
+  const fetchAll = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = buildParams(String(page), pageSize);
       const [leadsRes, statsRes] = await Promise.all([
         api.get('/api/sales/leads', { params }),
         api.get('/api/sales/stats'),
@@ -802,6 +808,38 @@ export default function SalesPage() {
       const e = err as { response?: { data?: { message?: string } } };
       setError(e.response?.data?.message || 'Assignment failed');
     } finally { setBulkBusy(false); }
+  };
+
+  // Download every lead matching the current filters (up to 5000) as an Excel file.
+  const [exporting, setExporting] = useState(false);
+  const exportLeads = async () => {
+    setExporting(true); setError('');
+    try {
+      const r = await api.get('/api/sales/leads', { params: buildParams('1', 'all') });
+      const rows = (r.data.data as Lead[]).map((l) => ({
+        Name: l.name, Phone: l.phone, Email: l.email || '', City: l.city || '', Source: l.source || '', Course: l.courseInterest || '',
+        Status: ACTIVITY_STATUS_LABEL[(l.statusKey || l.activityStatus || '') as string] || '',
+        'Lead Stage': cfgStage(l.stageKey || l.status)?.label ?? String(l.status).replace(/_/g, ' '),
+        'Assigned To': l.assignedTo ? `${l.assignedTo.firstName} ${l.assignedTo.lastName}` : '',
+        'Created By': l.createdBy?.name || '',
+        Reminder: l.nextFollowUpAt ? formatDateTime(l.nextFollowUpAt) : '',
+        Created: formatDateTime(l.createdAt),
+        'Assigned Time': l.assignedAt ? formatDateTime(l.assignedAt) : '',
+        'First Contacted': l.firstContactedAt ? formatDateTime(l.firstContactedAt) : '',
+        'Last Contact': l.lastContactAt ? formatDateTime(l.lastContactAt) : '',
+        'DNP Count': l.dnpCount ?? 0,
+      }));
+      if (!rows.length) { setError('No leads match the current filters to export'); return; }
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Leads');
+      XLSX.writeFile(wb, `leads_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      const total = r.data.meta?.total;
+      if (total && total > rows.length) setBulkMsg(`Exported the first ${rows.length} of ${total} leads (the export is capped at 5000 — narrow the filters to get the rest).`);
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      setError(e.response?.data?.message || 'Export failed');
+    } finally { setExporting(false); }
   };
 
   const bulkDelete = async () => {
@@ -996,6 +1034,7 @@ export default function SalesPage() {
               –<input type="date" value={followTo} onChange={(e) => setFollowTo(e.target.value)} className="px-2 py-1.5 border rounded-lg text-sm" />
             </label>
             <AdvancedFilter scope="leads" fields={leadFilterFields(employees)} value={advFilter} onChange={setAdvFilter} />
+            <button onClick={exportLeads} disabled={exporting} className="flex items-center gap-1.5 px-3 py-2 border rounded-lg text-sm hover:bg-muted/50 disabled:opacity-60" title="Download the leads matching the current filters as Excel">{exporting ? 'Exporting…' : 'Export Excel'}</button>
             {(statusFilter || activityFilter || assignedFilter || tlFilter || sourceFilter || scoutFilter || createdFrom || createdTo || followFrom || followTo || followUpFilter || dnpFilter || nameLike || phoneLike || emailLike || sortBy) && (
               <button onClick={() => { setStatusFilter(''); setActivityFilter(''); setAssignedFilter(''); setSourceFilter(''); setScoutFilter(''); setCreatedFrom(''); setCreatedTo(''); setFollowFrom(''); setFollowTo(''); setFollowUpFilter(''); setDnpFilter(''); setNameLike(''); setPhoneLike(''); setEmailLike(''); setSortBy(''); }} className="text-xs text-blue-600 hover:underline">Clear all filters & sort</button>
             )}
@@ -1282,6 +1321,7 @@ function AddLeadModal({ employees, saving, setSaving, onClose, onSaved, setError
   const submit = async () => {
     if (!form.name.trim() || !form.phone.trim()) { setLocalError('Name and phone are required'); return; }
     if (phoneBad) { setLocalError('Enter a valid phone number (10–13 digits)'); return; }
+    if (!form.source.trim()) { setLocalError('Choose the source of this lead'); return; }
     if (emailBad) { setLocalError('Enter a valid email address'); return; }
     setSaving(true);
     setError('');
@@ -1336,7 +1376,7 @@ function AddLeadModal({ employees, saving, setSaving, onClose, onSaved, setError
                 {courses.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
               </select>
             </label>
-            <label className={lab}>Source
+            <label className={lab}>Source *
               {activeSources.length ? (
                 <select className={inp} value={form.source} onChange={(e) => set('source', e.target.value)}>
                   <option value="">— Select —</option>
