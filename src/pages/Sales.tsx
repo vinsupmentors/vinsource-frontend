@@ -553,8 +553,8 @@ function MultiSelect({ label, options, value, onChange }: {
 }
 
 // ── Main page ────────────────────────────────────────────────────────────
-type Tab = 'collections' | 'dashboard' | 'leads' | 'reminders' | 'tasks' | 'summaries' | 'activityMonitor' | 'pulse' | 'leadQuality' | 'liveDemos' | 'demoBooked' | 'demoRescheduled' | 'demoConducted' | 'devices' | 'unmatchedCalls' | 'callLog' | 'leaderboard' | 'targets' | 'myBase' | 'batches' | 'leadControl' | 'today' | 'callAnalytics' | 'config' | 'transcripts' | 'teams' | 'presales' | 'demoReports' | 'metaLeads' | 'dialledCalls' | 'leadsAssigned';
-const VALID_TABS: Tab[] = ['dialledCalls', 'leadsAssigned','collections', 'dashboard', 'transcripts', 'config', 'leads', 'reminders', 'tasks', 'summaries', 'activityMonitor', 'pulse', 'leadQuality', 'liveDemos', 'demoBooked', 'demoRescheduled', 'demoConducted', 'devices', 'unmatchedCalls', 'callLog', 'leaderboard', 'targets', 'myBase', 'batches', 'leadControl', 'today', 'callAnalytics', 'teams', 'presales', 'demoReports', 'metaLeads'];
+type Tab = 'collections' | 'dashboard' | 'leads' | 'reminders' | 'tasks' | 'summaries' | 'activityMonitor' | 'pulse' | 'leadQuality' | 'liveDemos' | 'demoBooked' | 'demoRescheduled' | 'demoConducted' | 'devices' | 'unmatchedCalls' | 'callLog' | 'leaderboard' | 'targets' | 'myBase' | 'batches' | 'leadControl' | 'today' | 'callAnalytics' | 'config' | 'transcripts' | 'teams' | 'presales' | 'demoReports' | 'metaLeads' | 'dialledCalls' | 'leadsAssigned' | 'transferLeads';
+const VALID_TABS: Tab[] = ['dialledCalls', 'leadsAssigned', 'transferLeads','collections', 'dashboard', 'transcripts', 'config', 'leads', 'reminders', 'tasks', 'summaries', 'activityMonitor', 'pulse', 'leadQuality', 'liveDemos', 'demoBooked', 'demoRescheduled', 'demoConducted', 'devices', 'unmatchedCalls', 'callLog', 'leaderboard', 'targets', 'myBase', 'batches', 'leadControl', 'today', 'callAnalytics', 'teams', 'presales', 'demoReports', 'metaLeads'];
 // Sales Pulse / Lead Quality are aggregate, cross-rep views — admin only.
 // BDAs get Demo Booked/Rescheduled/Conducted instead, scoped to their own leads.
 // Devices (issuing call-tracking tokens) is admin-only too. Unmatched Calls
@@ -562,7 +562,7 @@ const VALID_TABS: Tab[] = ['dialledCalls', 'leadsAssigned','collections', 'dashb
 // and BDAs can see and work it. Leaderboard/Targets are management-level KPI
 // views, same access tier as Pulse/Lead Quality. "My Students" lives on its
 // own top-level page (see MyStudents.tsx), not as a Sales tab.
-const ADMIN_ONLY_TABS: Tab[] = ['config', 'myBase', 'batches', 'leadControl', 'summaries', 'activityMonitor', 'pulse', 'leadQuality', 'liveDemos', 'devices', 'leaderboard', 'targets', 'teams', 'presales', 'demoReports', 'metaLeads'];
+const ADMIN_ONLY_TABS: Tab[] = ['transferLeads', 'config', 'myBase', 'batches', 'leadControl', 'summaries', 'activityMonitor', 'pulse', 'leadQuality', 'liveDemos', 'devices', 'leaderboard', 'targets', 'teams', 'presales', 'demoReports', 'metaLeads'];
 const BDA_ONLY_TABS: Tab[] = ['demoBooked', 'demoRescheduled', 'demoConducted'];
 const EDIT_REQUIRED_TABS: Tab[] = ['unmatchedCalls'];
 
@@ -810,34 +810,6 @@ export default function SalesPage() {
     } finally { setBulkBusy(false); }
   };
 
-  // Transfer EVERY lead one person holds to someone else.
-  const [showTransfer, setShowTransfer] = useState(false);
-  const [trFrom, setTrFrom] = useState(''); const [trTo, setTrTo] = useState('');
-  const [trKeepHistory, setTrKeepHistory] = useState(true); const [trEnrolled, setTrEnrolled] = useState(false);
-  const [trCount, setTrCount] = useState<{ total: number; enrolled: number; movable: number } | null>(null);
-  useEffect(() => {
-    setTrCount(null);
-    if (!trFrom) return;
-    api.get('/api/sales/mybase/transfer-preview', { params: { fromEmployeeId: trFrom } }).then((r) => setTrCount(r.data.data)).catch(() => setTrCount(null));
-  }, [trFrom]);
-  const transferAll = async () => {
-    const from = employees.find((e) => e.id === trFrom), to = employees.find((e) => e.id === trTo);
-    if (!from || !to) return setError('Choose both people');
-    const n = trCount ? (trEnrolled ? trCount.total : trCount.movable) : 0;
-    if (!n) return setError(`${from.firstName} has no leads to transfer`);
-    if (!window.confirm(`Transfer ${n} lead${n === 1 ? '' : 's'} from ${from.firstName} ${from.lastName} to ${to.firstName} ${to.lastName}?\n\nTheir open follow-ups and demo reminders move too.${trEnrolled ? '' : '\nEnrolled leads stay with the current owner.'}`)) return;
-    setBulkBusy(true); setError(''); setBulkMsg('');
-    try {
-      const r = await api.post('/api/sales/mybase/transfer', { fromEmployeeId: trFrom, toEmployeeId: trTo, showHistory: trKeepHistory, includeEnrolled: trEnrolled });
-      setBulkMsg(`Transferred ${r.data.data.transferred} leads from ${r.data.data.from} to ${r.data.data.to}.`);
-      setTrFrom(''); setTrTo(''); setShowTransfer(false);
-      fetchAll();
-    } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setError(e.response?.data?.message || 'Transfer failed');
-    } finally { setBulkBusy(false); }
-  };
-
   // Download every lead matching the current filters (up to 5000) as an Excel file.
   const [exporting, setExporting] = useState(false);
   const exportLeads = async () => {
@@ -958,6 +930,7 @@ export default function SalesPage() {
               { id: 'callAnalytics' as Tab, label: 'Call Analytics', icon: BarChart3 },
               { id: 'dialledCalls' as Tab, label: 'Dialled Calls', icon: PhoneIncoming },
               { id: 'leadsAssigned' as Tab, label: 'Leads Assigned', icon: Users },
+              { id: 'transferLeads' as Tab, label: 'Transfer Leads', icon: UserPlus },
               { id: 'transcripts' as Tab, label: 'Transcripts', icon: MessageCircle },
               { id: 'summaries' as Tab, label: 'Summaries', icon: BarChart3 },
               { id: 'activityMonitor' as Tab, label: 'Activity Monitor', icon: Eye },
@@ -1094,28 +1067,6 @@ export default function SalesPage() {
                   <button onClick={bulkDelete} disabled={bulkBusy} className="px-3 py-1.5 rounded-lg border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-50">{bulkBusy ? 'Working…' : `Delete selected (${picked.size})`}</button>
                   <button onClick={() => setPicked(new Set())} className="text-xs text-muted-foreground hover:underline">Clear</button>
                 </>
-              )}
-            </div>
-          )}
-          {isAdmin && (
-            <div className="bg-card border rounded-xl px-3 py-2 text-sm">
-              <button onClick={() => setShowTransfer((v) => !v)} className="font-medium text-blue-700 hover:underline">{showTransfer ? '▾' : '▸'} Transfer all leads from one person to another</button>
-              {showTransfer && (
-                <div className="flex flex-wrap items-center gap-3 mt-3">
-                  <select value={trFrom} onChange={(e) => setTrFrom(e.target.value)} className="px-2 py-1.5 border rounded-lg bg-background">
-                    <option value="">From…</option>
-                    {employees.map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
-                  </select>
-                  <span className="text-muted-foreground">→</span>
-                  <select value={trTo} onChange={(e) => setTrTo(e.target.value)} className="px-2 py-1.5 border rounded-lg bg-background">
-                    <option value="">To…</option>
-                    {employees.filter((e) => e.id !== trFrom).map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
-                  </select>
-                  {trCount && <span className="text-xs text-muted-foreground">{trCount.total} leads held{trCount.enrolled ? ` (${trCount.enrolled} enrolled)` : ''}</span>}
-                  <label className="flex items-center gap-1 text-xs text-muted-foreground"><input type="checkbox" checked={trKeepHistory} onChange={(e) => setTrKeepHistory(e.target.checked)} /> new owner sees past history</label>
-                  <label className="flex items-center gap-1 text-xs text-muted-foreground"><input type="checkbox" checked={trEnrolled} onChange={(e) => setTrEnrolled(e.target.checked)} /> also move enrolled leads</label>
-                  <button onClick={transferAll} disabled={bulkBusy || !trFrom || !trTo} className="px-3 py-1.5 rounded-lg bg-blue-600 text-white disabled:opacity-50">{bulkBusy ? 'Transferring…' : 'Transfer all'}</button>
-                </div>
               )}
             </div>
           )}
@@ -1279,6 +1230,8 @@ export default function SalesPage() {
       {tab === 'callLog' && <CallLogPanel onOpenLead={openLeadDetail} employees={employees} />}
 
       {tab === 'devices' && isAdmin && <DevicesPanel employees={employees} />}
+
+      {tab === 'transferLeads' && isAdmin && <TransferLeadsPanel employees={employees} setError={setError} />}
 
       {tab === 'unmatchedCalls' && canEdit && <UnmatchedCallsPanel setGlobalError={setError} />}
 
@@ -4701,6 +4654,70 @@ function MissingRecordingsCard() {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+function TransferLeadsPanel({ employees, setError }: { employees: EmployeeLite[]; setError: (s: string) => void }) {
+  const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  const [keepHistory, setKeepHistory] = useState(true); const [withEnrolled, setWithEnrolled] = useState(false);
+  const [count, setCount] = useState<{ total: number; enrolled: number; movable: number } | null>(null);
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState('');
+  useEffect(() => {
+    setCount(null);
+    if (!from) return;
+    api.get('/api/sales/mybase/transfer-preview', { params: { fromEmployeeId: from } }).then((r) => setCount(r.data.data)).catch(() => setCount(null));
+  }, [from]);
+
+  const transfer = async () => {
+    const f = employees.find((e) => e.id === from), t = employees.find((e) => e.id === to);
+    if (!f || !t) return setError('Choose both people');
+    const n = count ? (withEnrolled ? count.total : count.movable) : 0;
+    if (!n) return setError(`${f.firstName} has no leads to transfer`);
+    if (!window.confirm(`Transfer ${n} lead${n === 1 ? '' : 's'} from ${f.firstName} ${f.lastName} to ${t.firstName} ${t.lastName}?\n\nTheir open follow-ups and demo reminders move too.${withEnrolled ? '' : '\nEnrolled leads stay with the current owner.'}`)) return;
+    setBusy(true); setError(''); setMsg('');
+    try {
+      const r = await api.post('/api/sales/mybase/transfer', { fromEmployeeId: from, toEmployeeId: to, showHistory: keepHistory, includeEnrolled: withEnrolled });
+      setMsg(`Transferred ${r.data.data.transferred} leads from ${r.data.data.from} to ${r.data.data.to}.`);
+      setFrom(''); setTo('');
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      setError(e.response?.data?.message || 'Transfer failed');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="space-y-4 max-w-2xl">
+      <div>
+        <h2 className="font-semibold text-lg">Transfer leads</h2>
+        <p className="text-sm text-muted-foreground">Move every lead one salesperson holds to another — for example when someone leaves or changes team. Open follow-ups and demo reminders move with the leads, and each lead's history records the transfer.</p>
+      </div>
+      {msg && <div className="bg-green-50 border border-green-200 text-green-800 text-sm rounded-lg px-4 py-2">{msg}</div>}
+      <div className="bg-card border rounded-xl p-4 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="text-xs font-medium text-muted-foreground block space-y-1">Transfer from
+            <select value={from} onChange={(e) => setFrom(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-foreground bg-background">
+              <option value="">Select a person…</option>
+              {employees.map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
+            </select>
+          </label>
+          <label className="text-xs font-medium text-muted-foreground block space-y-1">Transfer to
+            <select value={to} onChange={(e) => setTo(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-foreground bg-background">
+              <option value="">Select a person…</option>
+              {employees.filter((e) => e.id !== from).map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
+            </select>
+          </label>
+        </div>
+        {count && (
+          <p className="text-sm">
+            <b>{count.total}</b> lead{count.total === 1 ? '' : 's'} held{count.enrolled ? ` — ${count.enrolled} enrolled, ${count.movable} other` : ''}.
+            {' '}Will transfer <b>{withEnrolled ? count.total : count.movable}</b>.
+          </p>
+        )}
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={keepHistory} onChange={(e) => setKeepHistory(e.target.checked)} /> The new owner can see the leads' past history</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={withEnrolled} onChange={(e) => setWithEnrolled(e.target.checked)} /> Also move enrolled leads</label>
+        <button onClick={transfer} disabled={busy || !from || !to} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium disabled:opacity-50">{busy ? 'Transferring…' : 'Transfer all leads'}</button>
+      </div>
     </div>
   );
 }
