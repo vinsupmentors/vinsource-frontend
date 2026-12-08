@@ -553,8 +553,8 @@ function MultiSelect({ label, options, value, onChange }: {
 }
 
 // ── Main page ────────────────────────────────────────────────────────────
-type Tab = 'collections' | 'dashboard' | 'leads' | 'reminders' | 'tasks' | 'summaries' | 'activityMonitor' | 'pulse' | 'leadQuality' | 'liveDemos' | 'demoBooked' | 'demoRescheduled' | 'demoConducted' | 'devices' | 'unmatchedCalls' | 'callLog' | 'leaderboard' | 'targets' | 'myBase' | 'batches' | 'leadControl' | 'today' | 'callAnalytics' | 'config' | 'transcripts' | 'teams' | 'presales' | 'demoReports' | 'metaLeads' | 'dialledCalls' | 'leadsAssigned' | 'transferLeads';
-const VALID_TABS: Tab[] = ['dialledCalls', 'leadsAssigned', 'transferLeads','collections', 'dashboard', 'transcripts', 'config', 'leads', 'reminders', 'tasks', 'summaries', 'activityMonitor', 'pulse', 'leadQuality', 'liveDemos', 'demoBooked', 'demoRescheduled', 'demoConducted', 'devices', 'unmatchedCalls', 'callLog', 'leaderboard', 'targets', 'myBase', 'batches', 'leadControl', 'today', 'callAnalytics', 'teams', 'presales', 'demoReports', 'metaLeads'];
+type Tab = 'collections' | 'dashboard' | 'leads' | 'reminders' | 'tasks' | 'summaries' | 'activityMonitor' | 'pulse' | 'leadQuality' | 'liveDemos' | 'demoBooked' | 'demoRescheduled' | 'demoConducted' | 'devices' | 'unmatchedCalls' | 'callLog' | 'leaderboard' | 'targets' | 'myBase' | 'batches' | 'leadControl' | 'today' | 'callAnalytics' | 'config' | 'transcripts' | 'teams' | 'presales' | 'demoReports' | 'metaLeads' | 'dialledCalls' | 'leadsAssigned' | 'transferLeads' | 'teamManager';
+const VALID_TABS: Tab[] = ['teamManager', 'dialledCalls', 'leadsAssigned', 'transferLeads','collections', 'dashboard', 'transcripts', 'config', 'leads', 'reminders', 'tasks', 'summaries', 'activityMonitor', 'pulse', 'leadQuality', 'liveDemos', 'demoBooked', 'demoRescheduled', 'demoConducted', 'devices', 'unmatchedCalls', 'callLog', 'leaderboard', 'targets', 'myBase', 'batches', 'leadControl', 'today', 'callAnalytics', 'teams', 'presales', 'demoReports', 'metaLeads'];
 // Sales Pulse / Lead Quality are aggregate, cross-rep views — admin only.
 // BDAs get Demo Booked/Rescheduled/Conducted instead, scoped to their own leads.
 // Devices (issuing call-tracking tokens) is admin-only too. Unmatched Calls
@@ -562,7 +562,7 @@ const VALID_TABS: Tab[] = ['dialledCalls', 'leadsAssigned', 'transferLeads','col
 // and BDAs can see and work it. Leaderboard/Targets are management-level KPI
 // views, same access tier as Pulse/Lead Quality. "My Students" lives on its
 // own top-level page (see MyStudents.tsx), not as a Sales tab.
-const ADMIN_ONLY_TABS: Tab[] = ['transferLeads', 'config', 'myBase', 'batches', 'leadControl', 'summaries', 'activityMonitor', 'pulse', 'leadQuality', 'liveDemos', 'devices', 'leaderboard', 'targets', 'teams', 'presales', 'demoReports', 'metaLeads'];
+const ADMIN_ONLY_TABS: Tab[] = ['teamManager', 'transferLeads', 'config', 'myBase', 'batches', 'leadControl', 'summaries', 'activityMonitor', 'pulse', 'leadQuality', 'liveDemos', 'devices', 'leaderboard', 'targets', 'teams', 'presales', 'demoReports', 'metaLeads'];
 const BDA_ONLY_TABS: Tab[] = ['demoBooked', 'demoRescheduled', 'demoConducted'];
 const EDIT_REQUIRED_TABS: Tab[] = ['unmatchedCalls'];
 
@@ -931,6 +931,7 @@ export default function SalesPage() {
               { id: 'dialledCalls' as Tab, label: 'Dialled Calls', icon: PhoneIncoming },
               { id: 'leadsAssigned' as Tab, label: 'Leads Assigned', icon: Users },
               { id: 'transferLeads' as Tab, label: 'Transfer Leads', icon: UserPlus },
+              { id: 'teamManager' as Tab, label: 'Team Manager', icon: Users },
               { id: 'transcripts' as Tab, label: 'Transcripts', icon: MessageCircle },
               { id: 'summaries' as Tab, label: 'Summaries', icon: BarChart3 },
               { id: 'activityMonitor' as Tab, label: 'Activity Monitor', icon: Eye },
@@ -1019,7 +1020,7 @@ export default function SalesPage() {
               </button>
             )}
             {isAdmin && Object.keys(teamMap).length > 0 && (
-              <MultiSelect label="Team Lead" value={tlFilter} onChange={setTlFilter}
+              <MultiSelect label="Team Manager" value={tlFilter} onChange={setTlFilter}
                 options={Array.from(new Set(Object.values(teamMap).flat())).map((id) => { const e = employees.find((x) => x.id === id); return { value: id, label: e ? `${e.firstName} ${e.lastName}` : id }; })} />
             )}
             <MultiSelect label="Source" value={sourceFilter} onChange={setSourceFilter}
@@ -1231,6 +1232,7 @@ export default function SalesPage() {
 
       {tab === 'devices' && isAdmin && <DevicesPanel employees={employees} />}
 
+      {tab === 'teamManager' && isAdmin && <TeamManagerPanel setError={setError} />}
       {tab === 'transferLeads' && isAdmin && <TransferLeadsPanel employees={employees} setError={setError} />}
 
       {tab === 'unmatchedCalls' && canEdit && <UnmatchedCallsPanel setGlobalError={setError} />}
@@ -3396,7 +3398,7 @@ function CallAnalyticsPanel({ isAdmin, employees }: { isAdmin: boolean; employee
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Calls');
       if (data) {
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.perPerson.map((p) => ({ Salesperson: p.name, 'Team lead': p.tl, Calls: p.calls, Connected: p.connected, DNP: p.dnp, 'Connect %': p.connectRate, 'Talk time (sec)': p.talkSeconds, 'Avg talk (sec)': p.avgTalkSeconds, 'First call': clock(p.firstCall), 'Last call': clock(p.lastCall), 'Active days': p.activeDays, 'Calls/day': p.callsPerDay }))), 'Per person');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.perPerson.map((p) => ({ Salesperson: p.name, 'Team Manager': p.tl, Calls: p.calls, Connected: p.connected, DNP: p.dnp, 'Connect %': p.connectRate, 'Talk time (sec)': p.talkSeconds, 'Avg talk (sec)': p.avgTalkSeconds, 'First call': clock(p.firstCall), 'Last call': clock(p.lastCall), 'Active days': p.activeDays, 'Calls/day': p.callsPerDay }))), 'Per person');
         const per: Record<string, string | number>[] = [];
         data.perPerson.forEach((p) => p.byDay.forEach((d) => per.push({ Salesperson: p.name, Date: d.date, Calls: d.calls, Connected: d.connected, 'Talk time (sec)': d.talk })));
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(per), 'Per day');
@@ -3481,7 +3483,7 @@ function CallAnalyticsPanel({ isAdmin, employees }: { isAdmin: boolean; employee
             <h3 className="font-semibold text-sm">By salesperson</h3>
             <div className="bg-card border rounded-xl overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground"><tr><th className={th}>Salesperson</th><th className={th}>Team lead</th><th className={th}>Calls</th><th className={th}>Connected</th><th className={th}>DNP</th><th className={th}>Connect rate</th><th className={th}>Talk time</th><th className={th}>Avg talk</th><th className={th}>First call</th><th className={th}>Last call</th><th className={th}>Active days</th><th className={th}>Calls / day</th></tr></thead>
+                <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground"><tr><th className={th}>Salesperson</th><th className={th}>Team Manager</th><th className={th}>Calls</th><th className={th}>Connected</th><th className={th}>DNP</th><th className={th}>Connect rate</th><th className={th}>Talk time</th><th className={th}>Avg talk</th><th className={th}>First call</th><th className={th}>Last call</th><th className={th}>Active days</th><th className={th}>Calls / day</th></tr></thead>
                 <tbody className="divide-y">
                   {data.perPerson.map((p) => (
                     <tr key={p.employeeId} className="hover:bg-muted/30"><td className="px-3 py-2 font-medium whitespace-nowrap">{p.name}</td><td className="px-3 py-2 text-xs whitespace-nowrap">{p.tl || '—'}</td><td className="px-3 py-2 font-semibold">{p.calls}</td><td className="px-3 py-2 text-xs">{p.connected}</td><td className="px-3 py-2 text-xs">{p.dnp}</td>
@@ -4658,6 +4660,102 @@ function MissingRecordingsCard() {
   );
 }
 
+const TM_WEIGHTS = [0.25, 0.5, 0.75, 1];
+type TmMember = { employeeId: string; name: string; weight: number; baseBooking: number; baseDemo: number; bookingTarget: number; demoTarget: number; booked: number; conducted: number };
+type TmTeam = { teamManagerId: string; teamManager: string; bookingTarget: number; demoTarget: number; booked: number; conducted: number; members: TmMember[] };
+type TmData = { from: string; to: string; days: number; teams: TmTeam[]; total: { bookingTarget: number; demoTarget: number; booked: number; conducted: number } };
+
+function TmBars({ label, target, done, color }: { label: string; target: number; done: number; color: string }) {
+  const pctDone = target > 0 ? Math.min(100, Math.round((done / target) * 100)) : 0;
+  return (
+    <div className="flex-1 min-w-[70px] flex flex-col items-center">
+      <div className="h-36 w-full flex items-end justify-center gap-2">
+        <div className="flex flex-col items-center justify-end h-full w-9"><span className="text-[10px] text-muted-foreground">{target}</span><div className="w-full rounded-t bg-slate-300" style={{ height: '100%' }} title={`Target ${target}`} /></div>
+        <div className="flex flex-col items-center justify-end h-full w-9"><span className="text-[10px] font-medium">{done}</span><div className={`w-full rounded-t ${color}`} style={{ height: `${pctDone}%`, minHeight: done > 0 ? 2 : 0 }} title={`Achieved ${done}`} /></div>
+      </div>
+      <div className="text-xs font-medium mt-1">{label}</div>
+      <div className="text-[10px] text-muted-foreground">{pctDone}%</div>
+    </div>
+  );
+}
+
+function TeamManagerPanel({ setError }: { setError: (s: string) => void }) {
+  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  const [from, setFrom] = useState(today); const [to, setTo] = useState(today);
+  const [data, setData] = useState<TmData | null>(null); const [loading, setLoading] = useState(false);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { const r = await api.get('/api/sales/team-manager', { params: { from, to } }); setData(r.data.data); }
+    catch (err: unknown) { setError((err as { response?: { data?: { message?: string } } }).response?.data?.message || 'Could not load'); }
+    finally { setLoading(false); }
+  }, [from, to, setError]);
+  useEffect(() => { load(); }, [load]);
+  const preset = (days: number) => { const e = new Date(Date.now() + 5.5 * 3600000); const s = new Date(e.getTime() - (days - 1) * 86400000); setFrom(s.toISOString().slice(0, 10)); setTo(e.toISOString().slice(0, 10)); };
+  const save = async (employeeId: string, body: Record<string, number>) => {
+    setError('');
+    try { await api.put('/api/sales/team-manager', { employeeId, ...body }); await load(); }
+    catch (err: unknown) { setError((err as { response?: { data?: { message?: string } } }).response?.data?.message || 'Could not save'); }
+  };
+  const pc = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+  const inp = 'w-14 border rounded px-1 py-0.5 text-xs bg-background';
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-semibold mr-2">Team Manager</h2>
+        <button className="px-2 py-1 text-xs border rounded" onClick={() => preset(1)}>Today</button>
+        <button className="px-2 py-1 text-xs border rounded" onClick={() => preset(7)}>7 days</button>
+        <button className="px-2 py-1 text-xs border rounded" onClick={() => preset(30)}>30 days</button>
+        <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="border rounded px-2 py-1 text-xs bg-background" />
+        <span className="text-xs">to</span>
+        <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="border rounded px-2 py-1 text-xs bg-background" />
+        {loading && <span className="text-xs text-muted-foreground">Loading…</span>}
+      </div>
+      <p className="text-xs text-muted-foreground">Effective target = daily target × days × BDA weight (0.25 / 0.50 / 0.75 / 1). Team target = sum of its BDAs; overall = sum of teams. Teams come from Sales → Teams (BDA → Team Manager).</p>
+      {data && (
+        <>
+          <div className="border rounded-lg p-3 bg-card">
+            <div className="text-sm font-semibold mb-2">Overall ({data.days} day{data.days === 1 ? '' : 's'}) — {data.teams.length} team{data.teams.length === 1 ? '' : 's'}</div>
+            <div className="flex gap-6">
+              <TmBars label="Bookings" target={data.total.bookingTarget} done={data.total.booked} color="bg-blue-600" />
+              <TmBars label="Demos" target={data.total.demoTarget} done={data.total.conducted} color="bg-emerald-600" />
+            </div>
+            <div className="text-[10px] text-muted-foreground mt-1">Grey = target, coloured = achieved</div>
+          </div>
+          {data.teams.length === 0 && <div className="text-sm text-muted-foreground">No teams yet — map BDAs to a Team Manager in the Teams tab.</div>}
+          <div className="grid gap-4 lg:grid-cols-2">
+            {data.teams.map((t) => (
+              <div key={t.teamManagerId} className="border rounded-lg p-3 bg-card space-y-3">
+                <div className="flex justify-between items-center"><div className="font-semibold">{t.teamManager}</div><div className="text-xs text-muted-foreground">{t.members.length} BDA{t.members.length === 1 ? '' : 's'}</div></div>
+                <div className="flex gap-6">
+                  <TmBars label="Bookings" target={t.bookingTarget} done={t.booked} color="bg-blue-600" />
+                  <TmBars label="Demos" target={t.demoTarget} done={t.conducted} color="bg-emerald-600" />
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="text-left text-muted-foreground"><tr><th className="py-1">BDA</th><th>Weight</th><th>Daily bkg</th><th>Daily demo</th><th>Bookings</th><th>Demos</th></tr></thead>
+                    <tbody>
+                      {t.members.map((m) => (
+                        <tr key={m.employeeId} className="border-t">
+                          <td className="py-1 pr-2">{m.name}</td>
+                          <td><select value={m.weight} onChange={(e) => save(m.employeeId, { weight: Number(e.target.value) })} className="border rounded px-1 py-0.5 bg-background">{TM_WEIGHTS.map((w) => <option key={w} value={w}>{w.toFixed(2)}</option>)}</select></td>
+                          <td><input type="number" min={0} defaultValue={m.baseBooking} key={`b${m.baseBooking}`} className={inp} onBlur={(e) => Number(e.target.value) !== m.baseBooking && save(m.employeeId, { bookingTarget: Number(e.target.value) })} /></td>
+                          <td><input type="number" min={0} defaultValue={m.baseDemo} key={`d${m.baseDemo}`} className={inp} onBlur={(e) => Number(e.target.value) !== m.baseDemo && save(m.employeeId, { demoTarget: Number(e.target.value) })} /></td>
+                          <td>{m.booked}/{m.bookingTarget} <span className="text-muted-foreground">({pc(m.booked, m.bookingTarget)}%)</span></td>
+                          <td>{m.conducted}/{m.demoTarget} <span className="text-muted-foreground">({pc(m.conducted, m.demoTarget)}%)</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function TransferLeadsPanel({ employees, setError }: { employees: EmployeeLite[]; setError: (s: string) => void }) {
   const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [keepHistory, setKeepHistory] = useState(true); const [withEnrolled, setWithEnrolled] = useState(false);
@@ -5506,7 +5604,7 @@ function TeamsPanel({ employees }: { employees: EmployeeLite[] }) {
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">Drag people from the list onto the board. Pull from the <b>blue dot on the right</b> of a person to the person they report to (their Team Lead). A person can have several Team Leads (two TLs sharing the same team = draw both arrows), and Team Leads can connect up to a Senior Manager. Each leader gets their own arrow colour. Click an arrow to remove it. Report Sheets, call reports and the Leads TL filter follow these arrows.</p>
+      <p className="text-sm text-muted-foreground">Drag people from the list onto the board. Pull from the <b>blue dot on the right</b> of a person to the person they report to (their Team Manager). A person can have several Team Managers (two sharing the same team = draw both arrows), and Team Managers can connect up to the overall Manager. Each leader gets their own arrow colour. Click an arrow to remove it. Report Sheets, call reports and the Leads Team Manager filter follow these arrows.</p>
       {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-4 py-3">{error}</div>}
       <div className="flex gap-3">
         <aside className="w-56 shrink-0 border rounded-xl bg-card p-2 space-y-2 max-h-[640px] flex flex-col">
@@ -5543,10 +5641,10 @@ function TeamsPanel({ employees }: { employees: EmployeeLite[] }) {
                   className={`absolute rounded-xl border-2 bg-white shadow-sm flex items-center px-3 text-sm select-none cursor-move group ${hover === id ? 'border-green-500 ring-2 ring-green-200' : sel === id ? 'border-blue-500' : isTl ? 'border-slate-700' : 'border-slate-300'}`}
                   style={{ left: pos[id].x, top: pos[id].y, width: NODE_W, height: NODE_H }}>
                   <span className="truncate flex-1 font-medium">{empName(id)}</span>
-                  {isTl && <span className={`text-[10px] text-white rounded-full px-1.5 py-0.5 ml-1 ${isMgr ? 'bg-purple-700' : 'bg-slate-800'}`}>{isMgr ? 'MGR' : 'TL'}</span>}
+                  {isTl && <span className={`text-[10px] text-white rounded-full px-1.5 py-0.5 ml-1 ${isMgr ? 'bg-purple-700' : 'bg-slate-800'}`}>{isMgr ? 'MGR' : 'TM'}</span>}
                   {!isTl && memberOfCount > 1 && <span className="text-[10px] bg-amber-100 text-amber-800 rounded-full px-1.5 py-0.5 ml-1">×{memberOfCount}</span>}
                   <button data-handle="1" onPointerDown={(e) => e.stopPropagation()} onClick={() => removeNode(id)} title="Remove from board" className="absolute -top-2 -left-2 w-5 h-5 rounded-full bg-white border text-[11px] leading-none text-slate-500 hover:text-red-600 hidden group-hover:block">×</button>
-                  <span data-handle="1" onPointerDown={(e) => startConnect(e, id)} title="Drag to the Team Lead" className="absolute top-1/2 -right-[7px] -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-blue-600 border-2 border-white cursor-crosshair" />
+                  <span data-handle="1" onPointerDown={(e) => startConnect(e, id)} title="Drag to the Team Manager" className="absolute top-1/2 -right-[7px] -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-blue-600 border-2 border-white cursor-crosshair" />
                 </div>
               );
             })}
