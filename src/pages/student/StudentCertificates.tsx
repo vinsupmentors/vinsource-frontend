@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '@/lib/api';
 import { useCertificateCapture, CertRenderData } from '@/hooks/useCertificateCapture';
-import { Loader2, Award, Lock, CheckCircle2, Circle, Download } from 'lucide-react';
+import { Loader2, Award, Lock, CheckCircle2, Circle, Download, Star, ExternalLink } from 'lucide-react';
 
 type CertType = 'COURSE_COMPLETION' | 'INTERNSHIP';
 
@@ -12,6 +12,9 @@ interface CertRequest {
   feeApproved: boolean;
   ldmApproved: boolean;
   downloadable: boolean;
+  readyForReview: boolean;
+  reviewed: boolean;
+  reviewUrl: string | null;
   certificateNo: string | null;
   generatedAt: string | null;
 }
@@ -31,6 +34,28 @@ export default function StudentCertificates() {
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const { capture, CaptureNode } = useCertificateCapture();
+  const [reviewFor, setReviewFor] = useState<CertRequest | null>(null);
+  const [opened, setOpened] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [text, setText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+
+  const load = () => api.get('/api/student-portal/certificates').then((r) => setRows(r.data.data || []));
+  const openReview = (c: CertRequest) => { setReviewFor(c); setOpened(false); setRating(0); setText(''); setErr(''); };
+  async function submitReview() {
+    if (!reviewFor) return;
+    setSaving(true); setErr('');
+    try {
+      await api.post(`/api/student-portal/certificates/${reviewFor.id}/review`, { rating, text });
+      const id = reviewFor.id;
+      setReviewFor(null);
+      await load();
+      download(id);
+    } catch (e: unknown) {
+      setErr((e as { response?: { data?: { message?: string } } }).response?.data?.message || 'Could not save your review');
+    } finally { setSaving(false); }
+  }
 
   useEffect(() => {
     api.get('/api/student-portal/certificates').then((r) => setRows(r.data.data || [])).finally(() => setLoading(false));
@@ -88,6 +113,13 @@ export default function StudentCertificates() {
                     Download
                   </button>
                 </>
+              ) : c.readyForReview ? (
+                <>
+                  <p className="text-xs text-muted-foreground mt-2">Approved. One last step: share a quick Google review to unlock your download.</p>
+                  <button onClick={() => openReview(c)} className="mt-3 w-full flex items-center justify-center gap-2 text-xs font-medium bg-amber-500 text-white px-3 py-2 rounded-lg">
+                    <Star className="w-3.5 h-3.5" /> Review &amp; download
+                  </button>
+                </>
               ) : (
                 <div className="mt-3 flex flex-col gap-1.5">
                   <p className="text-xs text-muted-foreground mb-0.5">Locked — awaiting approval</p>
@@ -97,6 +129,39 @@ export default function StudentCertificates() {
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {reviewFor && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-card rounded-xl border w-full max-w-md p-5 space-y-4">
+            <h2 className="font-semibold">Review us on Google to download</h2>
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">Step 1 — open our Google review page and post your review.</p>
+              {reviewFor.reviewUrl ? (
+                <a href={reviewFor.reviewUrl} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)} className="inline-flex items-center gap-2 text-xs font-medium border rounded-lg px-3 py-2">
+                  <ExternalLink className="w-3.5 h-3.5" /> Open Google reviews
+                </a>
+              ) : <p className="text-xs text-red-600">The review link is not configured yet. Please contact the academy.</p>}
+            </div>
+            <div className={`space-y-2 ${opened ? '' : 'opacity-50 pointer-events-none'}`}>
+              <p className="text-xs text-muted-foreground">Step 2 — confirm your rating and review here (minimum 30 characters).</p>
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button key={n} type="button" onClick={() => setRating(n)}><Star className={`w-6 h-6 ${n <= rating ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground'}`} /></button>
+                ))}
+              </div>
+              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="Paste or write the review you posted" className="w-full border rounded-lg p-2 text-sm bg-background" />
+              <p className={`text-[11px] ${text.trim().length >= 30 ? 'text-emerald-700' : 'text-muted-foreground'}`}>{text.trim().length}/30 characters</p>
+            </div>
+            {err && <p className="text-xs text-red-600">{err}</p>}
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setReviewFor(null)} className="text-xs px-3 py-2 border rounded-lg">Cancel</button>
+              <button onClick={submitReview} disabled={saving || rating < 1 || text.trim().length < 30} className="text-xs font-medium bg-primary text-primary-foreground px-3 py-2 rounded-lg disabled:opacity-50">
+                {saving ? 'Saving…' : 'Submit & download'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
